@@ -1,15 +1,107 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>NINJA Fight</title>
-  <link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>War of Samurai</title>
+
+<style>
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: black;
+  touch-action: none;
+}
+
+#gameCanvas {
+  display: block;
+  width: 100vw;
+  height: 100dvh;
+  touch-action: none;
+}
+
+.controls {
+  position: fixed;
+  bottom: 15px;
+  left: 0;
+  right: 0;
+  padding: 0 18px;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.group {
+  display: flex;
+  gap: 14px;
+  pointer-events: auto;
+}
+
+.btn {
+  width: 65px;
+  height: 65px;
+  border-radius: 50%;
+  border: 2px solid #ffffff99;
+  background: #22222299;
+  color: white;
+  font-size: 27px;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+}
+
+#jumpBtn {
+  border-color: #00e5ff;
+  background: #00bcd455;
+}
+
+#attackBtn {
+  border-color: #ff1744;
+  background: #e91e6355;
+}
+</style>
 </head>
+
 <body>
-  <div id="game-container">
-    <canvas id="gameCanvas" width="1200" height="600"></canvas>
+
+<canvas id="gameCanvas"></canvas>
+
+<div class="controls">
+
+  <div class="group">
+    <button class="btn" id="leftBtn">◀</button>
+    <button class="btn" id="rightBtn">▶</button>
   </div>
-  <script src="game.js"></script>
+
+  <div class="group">
+    <button class="btn" id="attackBtn">⚔</button>
+    <button class="btn" id="jumpBtn">⬆</button>
+  </div>
+
+</div>
+
+<script>
+document.addEventListener("pointerdown", async function lock() {
+  try {
+    if (!document.fullscreenElement) {
+      await document.documentElement.requestFullscreen();
+    }
+    await screen.orientation.lock("landscape");
+  } catch(e) {}
+}, {once:true});
+</script>
+
+<script src="game.js"></script>
+
 </body>
 </html>
