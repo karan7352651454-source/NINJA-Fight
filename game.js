@@ -2,7 +2,7 @@
 "use strict";
 
 // =====================================
-// NINJA FIGHT - IMPROVED PHYSICS ENGINE
+// NINJA FIGHT - INFINITE WORLD ENGINE
 // =====================================
 
 const canvas = document.getElementById("gameCanvas");
@@ -38,7 +38,7 @@ function loaded(img) {
 }
 
 // =====================================
-// WORLD
+// WORLD AND CAMERA
 // =====================================
 
 let W = 0;
@@ -47,6 +47,12 @@ let DPR = 1;
 let groundY = 0;
 let lastTime = 0;
 
+// Player position is now WORLD position
+let cameraX = 0;
+
+const CAMERA_TARGET = 0.28;
+const BACKGROUND_PARALLAX = 0.35;
+
 const player = {
   x: 0,
   y: 0,
@@ -54,13 +60,11 @@ const player = {
   vx: 0,
   vy: 0,
 
-  // Movement physics
   maxSpeed: 330,
   acceleration: 1500,
   airAcceleration: 850,
   friction: 1900,
 
-  // Jump physics
   jumpPower: 650,
   gravity: 1800,
   holdGravity: 1050,
@@ -102,8 +106,6 @@ function resize() {
 
   groundY = H * 0.84;
 
-  player.x = Math.max(40, Math.min(W - 40, player.x));
-
   if (player.onGround) {
     player.y = groundY;
   }
@@ -112,7 +114,7 @@ function resize() {
 window.addEventListener("resize", resize);
 
 // =====================================
-// MOVEMENT INPUT
+// INPUT
 // =====================================
 
 function setKey(key, value) {
@@ -154,7 +156,7 @@ window.addEventListener("blur", () => {
 });
 
 // =====================================
-// MOBILE MOVEMENT BUTTONS
+// MOBILE MOVEMENT
 // =====================================
 
 function bindMovement(id, key) {
@@ -164,10 +166,7 @@ function bindMovement(id, key) {
   el.addEventListener("pointerdown", e => {
     e.preventDefault();
     setKey(key, true);
-
-    if (el.setPointerCapture) {
-      el.setPointerCapture(e.pointerId);
-    }
+    el.setPointerCapture?.(e.pointerId);
   });
 
   const release = () => setKey(key, false);
@@ -181,16 +180,14 @@ bindMovement("leftBtn", "arrowleft");
 bindMovement("rightBtn", "arrowright");
 
 // =====================================
-// HOLD JUMP BUTTON
+// HOLD JUMP
 // =====================================
 
 const jumpBtn = document.getElementById("jumpBtn");
 
 if (jumpBtn) {
-
   jumpBtn.addEventListener("pointerdown", e => {
     e.preventDefault();
-
     jumpBtn.setPointerCapture?.(e.pointerId);
     jumpStart();
   });
@@ -201,7 +198,7 @@ if (jumpBtn) {
 }
 
 // =====================================
-// ATTACK BUTTON
+// ATTACK
 // =====================================
 
 const attackBtn = document.getElementById("attackBtn");
@@ -227,7 +224,7 @@ function setState(state) {
 }
 
 // =====================================
-// JUMP START
+// JUMP
 // =====================================
 
 function jumpStart() {
@@ -245,14 +242,9 @@ function jumpStart() {
   setState("jump");
 }
 
-// =====================================
-// JUMP RELEASE
-// =====================================
-
 function jumpRelease() {
   player.jumpHeld = false;
 
-  // Releasing early reduces jump height
   if (!player.onGround && player.vy < 0 && !player.jumpCut) {
     player.vy *= 0.48;
     player.jumpCut = true;
@@ -274,19 +266,16 @@ function attack() {
 }
 
 // =====================================
-// PHYSICS UPDATE
+// PHYSICS
 // =====================================
 
 function updatePhysics(dt) {
-
   let direction = 0;
 
   if (keys.arrowleft || keys.a) direction--;
   if (keys.arrowright || keys.d) direction++;
 
-  // Horizontal acceleration
   if (direction !== 0) {
-
     const accel = player.onGround
       ? player.acceleration
       : player.airAcceleration;
@@ -299,10 +288,7 @@ function updatePhysics(dt) {
     );
 
     player.facing = direction;
-
   } else {
-
-    // Ground and air friction
     const friction = player.onGround
       ? player.friction
       : player.friction * 0.22;
@@ -314,24 +300,23 @@ function updatePhysics(dt) {
     }
   }
 
-  // Stop movement during attack
   if (player.attacking) {
     player.vx = 0;
   }
 
+  // WORLD MOVEMENT
   player.x += player.vx * dt;
 
-  // Screen boundaries
-  player.x = Math.max(40, Math.min(W - 40, player.x));
+  // Only stop at the beginning of the world.
+  // No right-side screen boundary.
+  player.x = Math.max(40, player.x);
 
-  // Jump physics
+  // JUMP PHYSICS
   if (!player.onGround) {
-
     player.jumpTimer += dt;
 
     let gravity = player.gravity;
 
-    // Holding jump gives extra upward time
     if (
       player.jumpHeld &&
       player.vy < 0 &&
@@ -343,7 +328,6 @@ function updatePhysics(dt) {
     player.vy += gravity * dt;
     player.y += player.vy * dt;
 
-    // Ground collision
     if (player.y >= groundY) {
       player.y = groundY;
       player.vy = 0;
@@ -356,14 +340,24 @@ function updatePhysics(dt) {
 }
 
 // =====================================
-// ANIMATION UPDATE
+// CAMERA FOLLOW
+// =====================================
+
+function updateCamera() {
+  const targetX = Math.max(
+    0,
+    player.x - W * CAMERA_TARGET
+  );
+
+  cameraX = targetX;
+}
+
+// =====================================
+// ANIMATION
 // =====================================
 
 function updateAnimation(dt, direction) {
-
-  // Attack animation
   if (player.attacking) {
-
     player.timer += dt;
 
     while (player.timer >= 0.16) {
@@ -382,7 +376,6 @@ function updateAnimation(dt, direction) {
     return;
   }
 
-  // Jump and fall
   if (!player.onGround) {
     setState(player.vy < 0 ? "jump" : "fall");
   } else if (Math.abs(player.vx) > 15 || direction !== 0) {
@@ -411,15 +404,37 @@ function updateAnimation(dt, direction) {
 }
 
 // =====================================
-// BACKGROUND
+// INFINITE BACKGROUND
 // =====================================
 
 function drawBackground() {
-  if (loaded(bg)) {
-    ctx.drawImage(bg, 0, 0, W, H);
-  } else {
+  if (!loaded(bg)) {
     ctx.fillStyle = "#10152a";
     ctx.fillRect(0, 0, W, H);
+    return;
+  }
+
+  // Keep background aspect ratio
+  const tileHeight = H;
+  const tileWidth = bg.naturalWidth * (tileHeight / bg.naturalHeight);
+
+  // Parallax scrolling
+  const offset = -(
+    (cameraX * BACKGROUND_PARALLAX) % tileWidth
+  );
+
+  let x = offset;
+
+  while (x < W) {
+    ctx.drawImage(
+      bg,
+      x,
+      0,
+      tileWidth,
+      tileHeight
+    );
+
+    x += tileWidth;
   }
 }
 
@@ -428,7 +443,6 @@ function drawBackground() {
 // =====================================
 
 function getPlayerImage() {
-
   const currentList = images[player.state] || [];
   const current = currentList[player.frame];
 
@@ -446,7 +460,6 @@ function getPlayerImage() {
 // =====================================
 
 function drawPlayer() {
-
   const img = getPlayerImage();
   if (!img) return;
 
@@ -457,9 +470,12 @@ function drawPlayer() {
   const drawW = img.naturalWidth * scale;
   const drawH = img.naturalHeight * scale;
 
+  // WORLD POSITION converted to SCREEN POSITION
+  const screenX = player.x - cameraX;
+
   ctx.save();
 
-  ctx.translate(player.x, player.y);
+  ctx.translate(screenX, player.y);
   ctx.scale(player.facing, 1);
 
   ctx.imageSmoothingEnabled = true;
@@ -477,16 +493,16 @@ function drawPlayer() {
 }
 
 // =====================================
-// MAIN UPDATE
+// UPDATE
 // =====================================
 
 function update(dt) {
-
   const direction =
     (keys.arrowright || keys.d ? 1 : 0) -
     (keys.arrowleft || keys.a ? 1 : 0);
 
   updatePhysics(dt);
+  updateCamera();
   updateAnimation(dt, direction);
 }
 
@@ -495,7 +511,6 @@ function update(dt) {
 // =====================================
 
 function loop(time) {
-
   const dt = Math.min(
     (time - lastTime) / 1000 || 0,
     0.033
@@ -514,12 +529,14 @@ function loop(time) {
 }
 
 // =====================================
-// START
+// START GAME
 // =====================================
 
 resize();
 
 player.x = W * 0.25;
 player.y = groundY;
+
+updateCamera();
 
 requestAnimationFrame(loop);
