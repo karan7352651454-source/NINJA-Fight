@@ -1,25 +1,15 @@
 
 "use strict";
 
-// ======================================
-// NINJA FIGHT - FRESH GAME ENGINE
-// ======================================
+// =====================================
+// NINJA FIGHT - IMPROVED PHYSICS ENGINE
+// =====================================
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d", { alpha: false });
 
-if (!ctx) throw new Error("Canvas not supported");
-
-// ======================================
-// BACKGROUND
-// ======================================
-
 const bg = new Image();
 bg.src = "bg.png";
-
-// ======================================
-// ANIMATIONS
-// ======================================
 
 const animations = {
   idle: ["idle1.png", "idle2.png", "idle3.png"],
@@ -29,9 +19,9 @@ const animations = {
   attack: ["attack1.png", "attack2.png", "attack3.png", "attack4.png"]
 };
 
-// ======================================
-// IMAGE LOADING
-// ======================================
+// =====================================
+// LOAD SPRITES
+// =====================================
 
 const images = {};
 
@@ -43,13 +33,13 @@ for (const state in animations) {
   });
 }
 
-function isLoaded(img) {
+function loaded(img) {
   return img && img.complete && img.naturalWidth > 0;
 }
 
-// ======================================
-// GAME VARIABLES
-// ======================================
+// =====================================
+// WORLD
+// =====================================
 
 let W = 0;
 let H = 0;
@@ -61,11 +51,24 @@ const player = {
   x: 0,
   y: 0,
 
+  vx: 0,
   vy: 0,
 
-  speed: 300,
-  jumpPower: 680,
+  // Movement physics
+  maxSpeed: 330,
+  acceleration: 1500,
+  airAcceleration: 850,
+  friction: 1900,
+
+  // Jump physics
+  jumpPower: 650,
   gravity: 1800,
+  holdGravity: 1050,
+  jumpHoldTime: 0.25,
+  jumpTimer: 0,
+
+  jumpHeld: false,
+  jumpCut: false,
 
   facing: 1,
 
@@ -79,9 +82,9 @@ const player = {
 
 const keys = {};
 
-// ======================================
+// =====================================
 // RESIZE
-// ======================================
+// =====================================
 
 function resize() {
   W = window.innerWidth;
@@ -103,103 +106,117 @@ function resize() {
 
   if (player.onGround) {
     player.y = groundY;
-  } else {
-    player.y = Math.min(player.y, groundY);
   }
 }
 
 window.addEventListener("resize", resize);
 
-// ======================================
-// KEYBOARD CONTROLS
-// ======================================
+// =====================================
+// MOVEMENT INPUT
+// =====================================
+
+function setKey(key, value) {
+  keys[key] = value;
+}
 
 window.addEventListener("keydown", e => {
   const k = e.key.toLowerCase();
 
-  if (
-    ["arrowleft", "arrowright", "arrowup", " "].includes(k)
-  ) {
+  if (["arrowleft", "arrowright", "arrowup", " "].includes(k)) {
     e.preventDefault();
   }
 
-  keys[k] = true;
+  if (!keys[k]) {
+    if (k === "arrowup" || k === "w") {
+      jumpStart();
+    }
 
-  if (k === " " && !e.repeat) attack();
-
-  if (
-    (k === "w" || k === "arrowup") &&
-    !e.repeat
-  ) {
-    jump();
+    if (k === " ") {
+      attack();
+    }
   }
+
+  keys[k] = true;
 });
 
 window.addEventListener("keyup", e => {
-  keys[e.key.toLowerCase()] = false;
+  const k = e.key.toLowerCase();
+  keys[k] = false;
+
+  if (k === "arrowup" || k === "w") {
+    jumpRelease();
+  }
 });
 
 window.addEventListener("blur", () => {
   Object.keys(keys).forEach(k => keys[k] = false);
+  jumpRelease();
 });
 
-// ======================================
-// MOBILE MOVEMENT CONTROLS
-// ======================================
+// =====================================
+// MOBILE MOVEMENT BUTTONS
+// =====================================
 
-function bindButton(id, key) {
+function bindMovement(id, key) {
   const el = document.getElementById(id);
-
   if (!el) return;
 
   el.addEventListener("pointerdown", e => {
     e.preventDefault();
-    keys[key] = true;
+    setKey(key, true);
 
     if (el.setPointerCapture) {
       el.setPointerCapture(e.pointerId);
     }
   });
 
-  ["pointerup", "pointercancel", "lostpointercapture"].forEach(type => {
-    el.addEventListener(type, () => {
-      keys[key] = false;
-    });
-  });
+  const release = () => setKey(key, false);
+
+  el.addEventListener("pointerup", release);
+  el.addEventListener("pointercancel", release);
+  el.addEventListener("lostpointercapture", release);
 }
 
-bindButton("leftBtn", "arrowleft");
-bindButton("rightBtn", "arrowright");
+bindMovement("leftBtn", "arrowleft");
+bindMovement("rightBtn", "arrowright");
 
-// ======================================
-// JUMP BUTTON
-// ======================================
+// =====================================
+// HOLD JUMP BUTTON
+// =====================================
 
 const jumpBtn = document.getElementById("jumpBtn");
 
 if (jumpBtn) {
+
   jumpBtn.addEventListener("pointerdown", e => {
     e.preventDefault();
-    jump();
+
+    jumpBtn.setPointerCapture?.(e.pointerId);
+    jumpStart();
   });
+
+  jumpBtn.addEventListener("pointerup", jumpRelease);
+  jumpBtn.addEventListener("pointercancel", jumpRelease);
+  jumpBtn.addEventListener("lostpointercapture", jumpRelease);
 }
 
-// ======================================
+// =====================================
 // ATTACK BUTTON
-// ======================================
+// =====================================
 
 const attackBtn = document.getElementById("attackBtn");
 
 if (attackBtn) {
   attackBtn.addEventListener("pointerdown", e => {
     e.preventDefault();
+    attackBtn.setPointerCapture?.(e.pointerId);
     attack();
   });
 }
 
-// ======================================
-// STATE MANAGEMENT
-// ======================================
+// =====================================
+// ANIMATION STATE
+// =====================================
 
 function setState(state) {
   if (player.state === state) return;
@@ -209,23 +226,42 @@ function setState(state) {
   player.timer = 0;
 }
 
-// ======================================
-// JUMP
-// ======================================
+// =====================================
+// JUMP START
+// =====================================
 
-function jump() {
+function jumpStart() {
+  player.jumpHeld = true;
+
   if (!player.onGround) return;
 
   player.vy = -player.jumpPower;
   player.onGround = false;
+
   player.attacking = false;
+  player.jumpTimer = 0;
+  player.jumpCut = false;
 
   setState("jump");
 }
 
-// ======================================
+// =====================================
+// JUMP RELEASE
+// =====================================
+
+function jumpRelease() {
+  player.jumpHeld = false;
+
+  // Releasing early reduces jump height
+  if (!player.onGround && player.vy < 0 && !player.jumpCut) {
+    player.vy *= 0.48;
+    player.jumpCut = true;
+  }
+}
+
+// =====================================
 // ATTACK
-// ======================================
+// =====================================
 
 function attack() {
   if (!player.onGround || player.attacking) return;
@@ -237,69 +273,108 @@ function attack() {
   setState("attack");
 }
 
-// ======================================
-// UPDATE GAME
-// ======================================
+// =====================================
+// PHYSICS UPDATE
+// =====================================
 
-function update(dt) {
+function updatePhysics(dt) {
 
   let direction = 0;
 
   if (keys.arrowleft || keys.a) direction--;
   if (keys.arrowright || keys.d) direction++;
 
-  // MOVEMENT
-  if (!player.attacking) {
-    if (direction !== 0) {
-      player.x += direction * player.speed * dt;
-      player.facing = direction;
+  // Horizontal acceleration
+  if (direction !== 0) {
+
+    const accel = player.onGround
+      ? player.acceleration
+      : player.airAcceleration;
+
+    player.vx += direction * accel * dt;
+
+    player.vx = Math.max(
+      -player.maxSpeed,
+      Math.min(player.maxSpeed, player.vx)
+    );
+
+    player.facing = direction;
+
+  } else {
+
+    // Ground and air friction
+    const friction = player.onGround
+      ? player.friction
+      : player.friction * 0.22;
+
+    if (player.vx > 0) {
+      player.vx = Math.max(0, player.vx - friction * dt);
+    } else if (player.vx < 0) {
+      player.vx = Math.min(0, player.vx + friction * dt);
     }
   }
 
-  // SCREEN BOUNDARIES
-  player.x = Math.max(
-    40,
-    Math.min(W - 40, player.x)
-  );
+  // Stop movement during attack
+  if (player.attacking) {
+    player.vx = 0;
+  }
 
-  // JUMP PHYSICS
+  player.x += player.vx * dt;
+
+  // Screen boundaries
+  player.x = Math.max(40, Math.min(W - 40, player.x));
+
+  // Jump physics
   if (!player.onGround) {
 
-    player.vy += player.gravity * dt;
+    player.jumpTimer += dt;
+
+    let gravity = player.gravity;
+
+    // Holding jump gives extra upward time
+    if (
+      player.jumpHeld &&
+      player.vy < 0 &&
+      player.jumpTimer < player.jumpHoldTime
+    ) {
+      gravity = player.holdGravity;
+    }
+
+    player.vy += gravity * dt;
     player.y += player.vy * dt;
 
+    // Ground collision
     if (player.y >= groundY) {
       player.y = groundY;
       player.vy = 0;
+      player.vx *= 0.85;
       player.onGround = true;
+      player.jumpHeld = false;
+      player.jumpCut = false;
     }
   }
+}
 
-  // ==================================
-  // ATTACK ANIMATION
-  // ==================================
+// =====================================
+// ANIMATION UPDATE
+// =====================================
 
+function updateAnimation(dt, direction) {
+
+  // Attack animation
   if (player.attacking) {
 
     player.timer += dt;
 
-    const attackSpeed = 0.16;
-
-    while (player.timer >= attackSpeed) {
-
-      player.timer -= attackSpeed;
+    while (player.timer >= 0.16) {
+      player.timer -= 0.16;
       player.frame++;
 
       if (player.frame >= animations.attack.length) {
-
         player.attacking = false;
         player.frame = 0;
         player.timer = 0;
-
-        setState(
-          direction !== 0 ? "run" : "idle"
-        );
-
+        setState("idle");
         break;
       }
     }
@@ -307,40 +382,27 @@ function update(dt) {
     return;
   }
 
-  // ==================================
-  // AIR ANIMATION
-  // ==================================
-
+  // Jump and fall
   if (!player.onGround) {
-
-    if (player.vy < 0) {
-      setState("jump");
-    } else {
-      setState("fall");
-    }
-
+    setState(player.vy < 0 ? "jump" : "fall");
+  } else if (Math.abs(player.vx) > 15 || direction !== 0) {
+    setState("run");
   } else {
-
-    setState(
-      direction !== 0 ? "run" : "idle"
-    );
+    setState("idle");
   }
 
-  // ==================================
-  // NORMAL ANIMATION
-  // ==================================
-
-  const animationSpeed = {
+  const speeds = {
     idle: 0.16,
     run: 0.09,
     jump: 0.12,
     fall: 0.12
   };
 
-  const frames = animations[player.state];
-  const speed = animationSpeed[player.state] || 0.12;
+  const speed = speeds[player.state] || 0.12;
 
   player.timer += dt;
+
+  const frames = animations[player.state];
 
   while (player.timer >= speed) {
     player.timer -= speed;
@@ -348,13 +410,12 @@ function update(dt) {
   }
 }
 
-// ======================================
-// DRAW BACKGROUND
-// ======================================
+// =====================================
+// BACKGROUND
+// =====================================
 
 function drawBackground() {
-
-  if (isLoaded(bg)) {
+  if (loaded(bg)) {
     ctx.drawImage(bg, 0, 0, W, H);
   } else {
     ctx.fillStyle = "#10152a";
@@ -362,50 +423,33 @@ function drawBackground() {
   }
 }
 
-// ======================================
-// GET SAFE PLAYER IMAGE
-// ======================================
+// =====================================
+// PLAYER IMAGE
+// =====================================
 
 function getPlayerImage() {
 
-  const list = images[player.state] || [];
+  const currentList = images[player.state] || [];
+  const current = currentList[player.frame];
 
-  // Current animation frame
-  const current = list[player.frame];
+  if (loaded(current)) return current;
 
-  if (isLoaded(current)) {
-    return current;
-  }
-
-  // Fallback to idle animation
-  const idleFrames = images.idle || [];
-
-  for (const img of idleFrames) {
-    if (isLoaded(img)) return img;
-  }
-
-  // Last fallback: any loaded sprite
-  for (const state in images) {
-    for (const img of images[state]) {
-      if (isLoaded(img)) return img;
-    }
+  for (const img of images.idle) {
+    if (loaded(img)) return img;
   }
 
   return null;
 }
 
-// ======================================
+// =====================================
 // DRAW PLAYER
-// ======================================
+// =====================================
 
 function drawPlayer() {
 
   const img = getPlayerImage();
-
-  // Never draw an incomplete image
   if (!img) return;
 
-  // CONSISTENT CHARACTER HEIGHT
   const targetHeight = Math.min(H * 0.48, 330);
 
   const scale = targetHeight / img.naturalHeight;
@@ -416,7 +460,6 @@ function drawPlayer() {
   ctx.save();
 
   ctx.translate(player.x, player.y);
-
   ctx.scale(player.facing, 1);
 
   ctx.imageSmoothingEnabled = true;
@@ -433,9 +476,23 @@ function drawPlayer() {
   ctx.restore();
 }
 
-// ======================================
-// MAIN GAME LOOP
-// ======================================
+// =====================================
+// MAIN UPDATE
+// =====================================
+
+function update(dt) {
+
+  const direction =
+    (keys.arrowright || keys.d ? 1 : 0) -
+    (keys.arrowleft || keys.a ? 1 : 0);
+
+  updatePhysics(dt);
+  updateAnimation(dt, direction);
+}
+
+// =====================================
+// GAME LOOP
+// =====================================
 
 function loop(time) {
 
@@ -456,9 +513,9 @@ function loop(time) {
   requestAnimationFrame(loop);
 }
 
-// ======================================
-// START GAME
-// ======================================
+// =====================================
+// START
+// =====================================
 
 resize();
 
