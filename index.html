@@ -1,92 +1,80 @@
 
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-
-  <meta name="viewport"
-    content="width=device-width,
-    initial-scale=1.0,
-    maximum-scale=1.0,
-    user-scalable=no,
-    viewport-fit=cover">
-
-  <meta name="theme-color" content="#050505">
-
-  <title>NINJA FIGHT</title>
-
-  <!-- CSS -->
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#101522">
+  <title>NINJA FIGHT 2.0</title>
   <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
+  <main id="gameScreen" class="game-screen">
+    <canvas id="gameCanvas" aria-label="Ninja Fight game"></canvas>
 
-  <main id="gameScreen">
-
-    <!-- GAME CANVAS -->
-    <canvas id="gameCanvas"></canvas>
-
-    <!-- MOBILE CONTROLS -->
-    <div class="controls">
-
-      <!-- MOVEMENT -->
-      <div class="control-group">
-
-        <button
-          type="button"
-          class="game-btn"
-          id="leftBtn"
-          aria-label="Move left">
-          ◀
-        </button>
-
-        <button
-          type="button"
-          class="game-btn"
-          id="rightBtn"
-          aria-label="Move right">
-          ▶
-        </button>
-
+    <section class="hud">
+      <div class="hud-player">
+        <span class="hud-name">NINJA</span>
+        <div class="health-track"><div id="playerHealth" class="health-fill player-fill"></div></div>
+        <span id="playerHealthText" class="health-text">100 / 100</span>
       </div>
-
-      <!-- ACTIONS -->
-      <div class="control-group">
-
-        <button
-          type="button"
-          class="game-btn"
-          id="attackBtn"
-          aria-label="Attack">
-          ⚔
-        </button>
-
-        <button
-          type="button"
-          class="game-btn"
-          id="jumpBtn"
-          aria-label="Jump">
-          ⬆
-        </button>
-
+      <div class="hud-center">
+        <div class="game-logo">NINJA FIGHT <small>2.0</small></div>
+        <div id="scoreText" class="score">SCORE: 0</div>
       </div>
+      <div class="hud-enemy">
+        <span class="hud-name">RIVAL</span>
+        <div class="health-track"><div id="enemyHealth" class="health-fill enemy-fill"></div></div>
+        <span id="enemyHealthText" class="health-text">100 / 100</span>
+      </div>
+      <button id="pauseBtn" class="pause-button" type="button">Ⅱ</button>
+    </section>
 
+    <div id="toast" class="toast"></div>
+
+    <section class="touch-controls">
+      <div class="move-controls">
+        <button id="leftBtn" class="control-button direction-button">◀</button>
+        <button id="rightBtn" class="control-button direction-button">▶</button>
+      </div>
+      <div class="action-controls">
+        <button id="skillBtn" class="control-button skill-button">
+          <span>SKILL</span><small id="skillCooldown">READY</small>
+        </button>
+        <button id="attack2Btn" class="control-button heavy-button">
+          <span>ATTACK 2</span><small>HEAVY</small>
+        </button>
+        <button id="attackBtn" class="control-button attack-button">
+          <span>ATTACK 1</span><small>SLASH</small>
+        </button>
+        <button id="jumpBtn" class="control-button jump-button">JUMP</button>
+      </div>
+    </section>
+
+    <section id="pausePanel" class="modal hidden">
+      <div class="modal-card">
+        <h1>PAUSED</h1>
+        <p>Take a break, Ninja.</p>
+        <button id="resumeBtn" class="menu-button">RESUME</button>
+        <button id="restartBtn" class="menu-button secondary">RESTART</button>
+      </div>
+    </section>
+
+    <section id="gameOverPanel" class="modal hidden">
+      <div class="modal-card">
+        <h1 id="gameOverTitle">GAME OVER</h1>
+        <p id="gameOverMessage">Your journey is not over.</p>
+        <div id="finalScore" class="final-score">SCORE: 0</div>
+        <button id="playAgainBtn" class="menu-button">PLAY AGAIN</button>
+      </div>
+    </section>
+
+    <div id="rotateMessage" class="rotate-message">
+      <div class="rotate-icon">↻</div>
+      <h2>ROTATE YOUR DEVICE</h2>
+      <p>NINJA FIGHT is designed for landscape mode.</p>
     </div>
-
-    <!-- ROTATION MESSAGE -->
-    <div id="rotateMessage">
-      <div>
-        <div style="font-size:55px;">📱</div>
-        Please rotate your phone
-        <br>
-        to Landscape mode
-      </div>
-    </div>
-
   </main>
-
-  <!-- GAME JAVASCRIPT -->
   <script src="game.js"></script>
-
 </body>
 </html>
