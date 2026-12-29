@@ -1,19 +1,220 @@
-* { margin: 0; padding: 0; box-sizing: border-box; }
-body {
-  background: #000;
+
+/* =================================
+   NINJA FIGHT - ADVANCED GAME CSS
+================================= */
+
+:root {
+  /* CUSTOM BUTTON SETTINGS */
+  --button-size: 78px;
+  --button-opacity: 0.48;
+  --button-border: 3px;
+  --button-gap: 14px;
+  --button-bottom: 5%;
+  --button-side: 3%;
+
+  --button-bg: rgba(15, 20, 35, var(--button-opacity));
+  --button-border-color: rgba(255,255,255,0.8);
+  --attack-color: #ff1744;
+  --jump-color: #00e5ff;
+}
+
+/* RESET */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #050505;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* GAME SCREEN */
+#gameScreen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  overflow: hidden;
+  background: #050505;
+}
+
+/* CANVAS */
+#gameCanvas {
+  position: absolute;
+  inset: 0;
+
+  display: block;
+  width: 100%;
+  height: 100%;
+
+  border: none;
+  outline: none;
+
+  touch-action: none;
+}
+
+/* CONTROL CONTAINER */
+.controls {
+  position: absolute;
+
+  left: 0;
+  right: 0;
+  bottom: var(--button-bottom);
+
+  width: 100%;
+  padding-left: var(--button-side);
+  padding-right: var(--button-side);
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* LEFT AND RIGHT GROUPS */
+.control-group {
+  display: flex;
+  align-items: center;
+  gap: var(--button-gap);
+
+  pointer-events: auto;
+}
+
+/* ALL BUTTONS */
+.game-btn {
+  width: var(--button-size);
+  height: var(--button-size);
+
+  flex-shrink: 0;
+
   display: flex;
   justify-content: center;
   align-items: center;
-  height: 100vh;
-  overflow: hidden;
+
+  border-radius: 50%;
+  border: var(--button-border) solid var(--button-border-color);
+
+  background: var(--button-bg);
+  color: white;
+
+  font-size: 30px;
+  font-weight: bold;
+
+  outline: none;
+  cursor: pointer;
+
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+
+  touch-action: none;
+  user-select: none;
+
+  transition: transform 0.08s, background 0.08s;
 }
-#game-container {
-  width: 100%;
-  max-width: 1200px;
-  aspect-ratio: 2 / 1;
+
+/* BUTTON PRESS EFFECT */
+.game-btn:active {
+  transform: scale(0.90);
+  background: rgba(255,255,255,0.35);
 }
-canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
+
+/* ATTACK BUTTON */
+#attackBtn {
+  border-color: var(--attack-color);
+  color: #ff526e;
+  box-shadow: 0 0 12px rgba(255,23,68,0.25);
+}
+
+/* JUMP BUTTON */
+#jumpBtn {
+  border-color: var(--jump-color);
+  color: var(--jump-color);
+  box-shadow: 0 0 12px rgba(0,229,255,0.25);
+}
+
+/* LANDSCAPE WARNING */
+#rotateMessage {
+  display: none;
+
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+
+  align-items: center;
+  justify-content: center;
+
+  padding: 25px;
+
+  text-align: center;
+  color: white;
+  background: #090d1a;
+
+  font-size: 22px;
+  font-weight: bold;
+  line-height: 1.6;
+}
+
+@media (orientation: portrait) {
+  #rotateMessage {
+    display: flex;
+  }
+
+  .controls {
+    display: none;
+  }
+}
+
+/* SMALL LANDSCAPE SCREENS */
+@media (orientation: landscape) and (max-height: 400px) {
+  :root {
+    --button-size: 60px;
+    --button-gap: 10px;
+    --button-bottom: 3%;
+  }
+
+  .game-btn {
+    font-size: 24px;
+  }
+}
+
+/* LARGER SCREENS */
+@media (orientation: landscape) and (min-height: 600px) {
+  :root {
+    --button-size: 90px;
+    --button-gap: 18px;
+  }
+
+  .game-btn {
+    font-size: 34px;
+  }
+}
+
+/* EXTRA SMALL WIDTH */
+@media (max-width: 650px) {
+  :root {
+    --button-side: 2%;
+  }
+}
+
+/* DISABLE TEXT SELECTION */
+button {
+  -webkit-user-select: none;
+  user-select: none;
 }
