@@ -1,17 +1,45 @@
+/* ============================================================
+   NINJA FIGHT 2.0
+   Infinite side-scrolling world, player physics, enemy AI,
+   sword attacks, active dash skill, HUD, mobile controls.
+   Assets expected in the same folder:
+   bg.png, idle1-3.png, run1-4.png, jump1-3.png,
+   fall1-2.png, attack1-4.png
+   ============================================================ */
 
 "use strict";
 
-// =====================================
-// NINJA FIGHT - INFINITE WORLD ENGINE
-// =====================================
+// ------------------------------------------------------------
+// DOM REFERENCES
+// ------------------------------------------------------------
 
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d", { alpha: false });
 
-const bg = new Image();
-bg.src = "bg.png";
+const ui = {
+  playerHealth: document.getElementById("playerHealth"),
+  playerHealthText: document.getElementById("playerHealthText"),
+  enemyHealth: document.getElementById("enemyHealth"),
+  enemyHealthText: document.getElementById("enemyHealthText"),
+  scoreText: document.getElementById("scoreText"),
+  skillCooldown: document.getElementById("skillCooldown"),
+  skillBtn: document.getElementById("skillBtn"),
+  toast: document.getElementById("toast"),
+  pausePanel: document.getElementById("pausePanel"),
+  gameOverPanel: document.getElementById("gameOverPanel"),
+  gameOverTitle: document.getElementById("gameOverTitle"),
+  gameOverMessage: document.getElementById("gameOverMessage"),
+  finalScore: document.getElementById("finalScore")
+};
 
-const animations = {
+// ------------------------------------------------------------
+// ASSET LOADING
+// ------------------------------------------------------------
+
+const backgroundImage = new Image();
+backgroundImage.src = "bg.png";
+
+const animationFiles = {
   idle: ["idle1.png", "idle2.png", "idle3.png"],
   run: ["run1.png", "run2.png", "run3.png", "run4.png"],
   jump: ["jump1.png", "jump2.png", "jump3.png"],
@@ -19,461 +47,1108 @@ const animations = {
   attack: ["attack1.png", "attack2.png", "attack3.png", "attack4.png"]
 };
 
-// =====================================
-// LOAD SPRITES
-// =====================================
+const sprites = {};
 
-const images = {};
-
-for (const state in animations) {
-  images[state] = animations[state].map(src => {
-    const img = new Image();
-    img.src = src;
-    return img;
+for (const stateName of Object.keys(animationFiles)) {
+  sprites[stateName] = animationFiles[stateName].map((fileName) => {
+    const image = new Image();
+    image.src = fileName;
+    return image;
   });
 }
 
-function loaded(img) {
-  return img && img.complete && img.naturalWidth > 0;
+function imageIsReady(image) {
+  return Boolean(image && image.complete && image.naturalWidth > 0);
 }
 
-// =====================================
-// WORLD AND CAMERA
-// =====================================
+function getSprite(stateName, frameIndex) {
+  const list = sprites[stateName] || [];
+  const candidate = list[frameIndex];
 
-let W = 0;
-let H = 0;
-let DPR = 1;
+  if (imageIsReady(candidate)) {
+    return candidate;
+  }
+
+  const idleFallback = sprites.idle || [];
+
+  for (const idleImage of idleFallback) {
+    if (imageIsReady(idleImage)) {
+      return idleImage;
+    }
+  }
+
+  return null;
+}
+
+// ------------------------------------------------------------
+// GAME CONFIGURATION
+// ------------------------------------------------------------
+
+const CONFIG = {
+  groundRatio: 0.84,
+  playerScreenRatio: 0.28,
+  cameraSmoothness: 12,
+  backgroundParallax: 0.55,
+  maxDpr: 1.5,
+  maxFrameTime: 0.033,
+  worldStart: 40,
+  enemySpawnDistance: 620,
+  enemyRespawnDistance: 850,
+  enemyMaxHealth: 100,
+  playerMaxHealth: 100,
+  attackOneDamage: 16,
+  attackTwoDamage: 30,
+  skillDamage: 38,
+  attackOneRange: 105,
+  attackTwoRange: 125,
+  skillRange: 155,
+  skillCooldown: 5.0,
+  enemyAttackDamage: 8,
+  enemyAttackRange: 85,
+  enemyAttackCooldown: 1.35,
+  invulnerabilityTime: 0.65,
+  worldLimit: 100000000
+};
+
+// ------------------------------------------------------------
+// CANVAS AND WORLD VARIABLES
+// ------------------------------------------------------------
+
+let screenWidth = 0;
+let screenHeight = 0;
+let pixelRatio = 1;
 let groundY = 0;
-let lastTime = 0;
-
-// Player position is now WORLD position
+let previousFrameTime = 0;
 let cameraX = 0;
+let gamePaused = false;
+let gameOver = false;
+let score = 0;
+let toastTimer = 0;
+let backgroundTileWidth = 0;
+let backgroundTileHeight = 0;
 
-const CAMERA_TARGET = 0.28;
-const BACKGROUND_PARALLAX = 0.35;
+// ------------------------------------------------------------
+// PLAYER OBJECT
+// ------------------------------------------------------------
 
 const player = {
-  x: 0,
+  x: CONFIG.worldStart,
   y: 0,
-
+  width: 72,
+  height: 130,
   vx: 0,
   vy: 0,
-
   maxSpeed: 330,
   acceleration: 1500,
   airAcceleration: 850,
-  friction: 1900,
-
+  groundFriction: 1900,
+  airFriction: 420,
   jumpPower: 650,
   gravity: 1800,
   holdGravity: 1050,
   jumpHoldTime: 0.25,
   jumpTimer: 0,
-
   jumpHeld: false,
   jumpCut: false,
-
+  onGround: true,
   facing: 1,
-
   state: "idle",
   frame: 0,
-  timer: 0,
-
+  animationTimer: 0,
   attacking: false,
-  onGround: true
+  attackType: "",
+  attackTimer: 0,
+  attackDuration: 0,
+  attackHasHit: false,
+  skillActive: false,
+  skillTimer: 0,
+  skillDirection: 1,
+  skillCooldownTimer: 0,
+  health: CONFIG.playerMaxHealth,
+  invulnerabilityTimer: 0,
+  damageFlash: 0,
+  hitStun: 0
 };
 
-const keys = {};
+// ------------------------------------------------------------
+// ENEMY OBJECT
+// ------------------------------------------------------------
 
-// =====================================
+const enemy = {
+  x: CONFIG.worldStart + CONFIG.enemySpawnDistance,
+  y: 0,
+  width: 76,
+  height: 132,
+  vx: 0,
+  vy: 0,
+  maxSpeed: 145,
+  acceleration: 520,
+  facing: -1,
+  health: CONFIG.enemyMaxHealth,
+  maxHealth: CONFIG.enemyMaxHealth,
+  alive: true,
+  state: "idle",
+  frame: 0,
+  animationTimer: 0,
+  attackTimer: 0,
+  attackCooldown: 0.5,
+  hitFlash: 0,
+  hurtTimer: 0,
+  respawnTimer: 0,
+  lastHitByPlayer: false
+};
+
+// ------------------------------------------------------------
+// INPUT STATE
+// ------------------------------------------------------------
+
+const input = {
+  left: false,
+  right: false,
+  jump: false
+};
+
+const keyboard = Object.create(null);
+
+function setInput(name, pressed) {
+  input[name] = Boolean(pressed);
+}
+
+// ------------------------------------------------------------
+// SMALL MATH HELPERS
+// ------------------------------------------------------------
+
+function clamp(value, minimum, maximum) {
+  return Math.max(minimum, Math.min(maximum, value));
+}
+
+function approach(value, target, amount) {
+  if (value < target) {
+    return Math.min(target, value + amount);
+  }
+
+  if (value > target) {
+    return Math.max(target, value - amount);
+  }
+
+  return target;
+}
+
+function distanceBetween(a, b) {
+  return Math.abs(a - b);
+}
+
+function signOr(value, fallback) {
+  if (value === 0) {
+    return fallback;
+  }
+
+  return Math.sign(value);
+}
+
+// ------------------------------------------------------------
 // RESIZE
-// =====================================
+// ------------------------------------------------------------
 
-function resize() {
-  W = window.innerWidth;
-  H = window.innerHeight;
+function resizeCanvas() {
+  screenWidth = window.innerWidth;
+  screenHeight = window.innerHeight;
+  pixelRatio = Math.min(window.devicePixelRatio || 1, CONFIG.maxDpr);
 
-  DPR = Math.min(window.devicePixelRatio || 1, 1.5);
+  canvas.width = Math.round(screenWidth * pixelRatio);
+  canvas.height = Math.round(screenHeight * pixelRatio);
+  canvas.style.width = `${screenWidth}px`;
+  canvas.style.height = `${screenHeight}px`;
 
-  canvas.width = Math.round(W * DPR);
-  canvas.height = Math.round(H * DPR);
+  ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
 
-  canvas.style.width = W + "px";
-  canvas.style.height = H + "px";
-
-  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-
-  groundY = H * 0.84;
+  groundY = screenHeight * CONFIG.groundRatio;
 
   if (player.onGround) {
     player.y = groundY;
   }
-}
 
-window.addEventListener("resize", resize);
-
-// =====================================
-// INPUT
-// =====================================
-
-function setKey(key, value) {
-  keys[key] = value;
-}
-
-window.addEventListener("keydown", e => {
-  const k = e.key.toLowerCase();
-
-  if (["arrowleft", "arrowright", "arrowup", " "].includes(k)) {
-    e.preventDefault();
+  if (enemy.alive) {
+    enemy.y = groundY;
   }
 
-  if (!keys[k]) {
-    if (k === "arrowup" || k === "w") {
-      jumpStart();
+  calculateBackgroundTileSize();
+}
+
+function calculateBackgroundTileSize() {
+  if (!imageIsReady(backgroundImage)) {
+    backgroundTileWidth = screenWidth;
+    backgroundTileHeight = screenHeight;
+    return;
+  }
+
+  backgroundTileHeight = screenHeight;
+  const scale = backgroundTileHeight / backgroundImage.naturalHeight;
+  backgroundTileWidth = backgroundImage.naturalWidth * scale;
+}
+
+window.addEventListener("resize", resizeCanvas);
+
+// ------------------------------------------------------------
+// KEYBOARD CONTROLS
+// ------------------------------------------------------------
+
+window.addEventListener("keydown", (event) => {
+  const key = event.key.toLowerCase();
+
+  if (
+    key === "arrowleft" ||
+    key === "arrowright" ||
+    key === "arrowup" ||
+    key === " "
+  ) {
+    event.preventDefault();
+  }
+
+  if (!keyboard[key]) {
+    if (key === "arrowup" || key === "w") {
+      startJump();
     }
 
-    if (k === " ") {
-      attack();
+    if (key === "j") {
+      performAttackOne();
+    }
+
+    if (key === "k") {
+      performAttackTwo();
+    }
+
+    if (key === "l") {
+      performActiveSkill();
+    }
+
+    if (key === " ") {
+      performAttackOne();
     }
   }
 
-  keys[k] = true;
+  keyboard[key] = true;
 });
 
-window.addEventListener("keyup", e => {
-  const k = e.key.toLowerCase();
-  keys[k] = false;
+window.addEventListener("keyup", (event) => {
+  const key = event.key.toLowerCase();
+  keyboard[key] = false;
 
-  if (k === "arrowup" || k === "w") {
-    jumpRelease();
+  if (key === "arrowup" || key === "w") {
+    releaseJump();
   }
 });
 
 window.addEventListener("blur", () => {
-  Object.keys(keys).forEach(k => keys[k] = false);
-  jumpRelease();
+  keyboardReset();
+  releaseJump();
+  input.left = false;
+  input.right = false;
 });
 
-// =====================================
-// MOBILE MOVEMENT
-// =====================================
+// ------------------------------------------------------------
+// RESET KEYBOARD
+// ------------------------------------------------------------
 
-function bindMovement(id, key) {
-  const el = document.getElementById(id);
-  if (!el) return;
-
-  el.addEventListener("pointerdown", e => {
-    e.preventDefault();
-    setKey(key, true);
-    el.setPointerCapture?.(e.pointerId);
-  });
-
-  const release = () => setKey(key, false);
-
-  el.addEventListener("pointerup", release);
-  el.addEventListener("pointercancel", release);
-  el.addEventListener("lostpointercapture", release);
+function keyboardReset() {
+  for (const key of Object.keys(keyboard)) {
+    keyboard[key] = false;
+  }
 }
 
-bindMovement("leftBtn", "arrowleft");
-bindMovement("rightBtn", "arrowright");
+// ------------------------------------------------------------
+// GENERIC POINTER BUTTON
+// ------------------------------------------------------------
 
-// =====================================
-// HOLD JUMP
-// =====================================
+function bindHoldButton(elementId, onPress, onRelease) {
+  const button = document.getElementById(elementId);
 
-const jumpBtn = document.getElementById("jumpBtn");
+  if (!button) {
+    return;
+  }
 
-if (jumpBtn) {
-  jumpBtn.addEventListener("pointerdown", e => {
-    e.preventDefault();
-    jumpBtn.setPointerCapture?.(e.pointerId);
-    jumpStart();
+  button.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+
+    button.classList.add("pressed");
+
+    if (button.setPointerCapture) {
+      button.setPointerCapture(event.pointerId);
+    }
+
+    if (onPress) {
+      onPress(event);
+    }
   });
 
-  jumpBtn.addEventListener("pointerup", jumpRelease);
-  jumpBtn.addEventListener("pointercancel", jumpRelease);
-  jumpBtn.addEventListener("lostpointercapture", jumpRelease);
+  const releaseHandler = (event) => {
+    if (event) {
+      event.preventDefault();
+    }
+
+    button.classList.remove("pressed");
+
+    if (onRelease) {
+      onRelease(event);
+    }
+  };
+
+  button.addEventListener("pointerup", releaseHandler);
+  button.addEventListener("pointercancel", releaseHandler);
+  button.addEventListener("lostpointercapture", releaseHandler);
 }
 
-// =====================================
-// ATTACK
-// =====================================
+// ------------------------------------------------------------
+// MOVEMENT BUTTONS
+// ------------------------------------------------------------
 
-const attackBtn = document.getElementById("attackBtn");
+bindHoldButton(
+  "leftBtn",
+  () => setInput("left", true),
+  () => setInput("left", false)
+);
 
-if (attackBtn) {
-  attackBtn.addEventListener("pointerdown", e => {
-    e.preventDefault();
-    attackBtn.setPointerCapture?.(e.pointerId);
-    attack();
-  });
-}
+bindHoldButton(
+  "rightBtn",
+  () => setInput("right", true),
+  () => setInput("right", false)
+);
 
-// =====================================
-// ANIMATION STATE
-// =====================================
+// ------------------------------------------------------------
+// JUMP BUTTON
+// ------------------------------------------------------------
 
-function setState(state) {
-  if (player.state === state) return;
+bindHoldButton(
+  "jumpBtn",
+  () => startJump(),
+  () => releaseJump()
+);
 
-  player.state = state;
+// ------------------------------------------------------------
+// ATTACK BUTTONS
+// ------------------------------------------------------------
+
+bindHoldButton(
+  "attackBtn",
+  () => performAttackOne(),
+  null
+);
+
+bindHoldButton(
+  "attack2Btn",
+  () => performAttackTwo(),
+  null
+);
+
+bindHoldButton(
+  "skillBtn",
+  () => performActiveSkill(),
+  null
+);
+
+// ------------------------------------------------------------
+// PAUSE AND MENU BUTTONS
+// ------------------------------------------------------------
+
+document.getElementById("pauseBtn").addEventListener("click", pauseGame);
+document.getElementById("resumeBtn").addEventListener("click", resumeGame);
+document.getElementById("restartBtn").addEventListener("click", restartGame);
+document.getElementById("playAgainBtn").addEventListener("click", restartGame);
+
+// ------------------------------------------------------------
+// PLAYER ANIMATION STATE
+// ------------------------------------------------------------
+
+function setPlayerState(nextState) {
+  if (player.state === nextState) {
+    return;
+  }
+
+  player.state = nextState;
   player.frame = 0;
-  player.timer = 0;
+  player.animationTimer = 0;
 }
 
-// =====================================
-// JUMP
-// =====================================
+// ------------------------------------------------------------
+// JUMP START
+// ------------------------------------------------------------
 
-function jumpStart() {
+function startJump() {
+  if (gamePaused || gameOver) {
+    return;
+  }
+
   player.jumpHeld = true;
 
-  if (!player.onGround) return;
+  if (!player.onGround || player.hitStun > 0) {
+    return;
+  }
 
   player.vy = -player.jumpPower;
   player.onGround = false;
-
-  player.attacking = false;
   player.jumpTimer = 0;
   player.jumpCut = false;
+  player.attacking = false;
+  player.skillActive = false;
 
-  setState("jump");
+  setPlayerState("jump");
 }
 
-function jumpRelease() {
+// ------------------------------------------------------------
+// JUMP RELEASE
+// ------------------------------------------------------------
+
+function releaseJump() {
   player.jumpHeld = false;
 
-  if (!player.onGround && player.vy < 0 && !player.jumpCut) {
+  if (
+    !player.onGround &&
+    player.vy < 0 &&
+    !player.jumpCut
+  ) {
     player.vy *= 0.48;
     player.jumpCut = true;
   }
 }
 
-// =====================================
-// ATTACK
-// =====================================
+// ------------------------------------------------------------
+// PLAYER ATTACK START
+// ------------------------------------------------------------
 
-function attack() {
-  if (!player.onGround || player.attacking) return;
+function beginPlayerAttack(type, duration) {
+  if (gamePaused || gameOver) {
+    return false;
+  }
+
+  if (!player.onGround || player.hitStun > 0) {
+    return false;
+  }
+
+  if (player.attacking || player.skillActive) {
+    return false;
+  }
 
   player.attacking = true;
-  player.frame = 0;
-  player.timer = 0;
+  player.attackType = type;
+  player.attackTimer = 0;
+  player.attackDuration = duration;
+  player.attackHasHit = false;
 
-  setState("attack");
+  player.frame = 0;
+  player.animationTimer = 0;
+  setPlayerState("attack");
+
+  return true;
 }
 
-// =====================================
-// PHYSICS
-// =====================================
+// ------------------------------------------------------------
+// ATTACK ONE - QUICK SLASH
+// ------------------------------------------------------------
 
-function updatePhysics(dt) {
-  let direction = 0;
+function performAttackOne() {
+  beginPlayerAttack("quick", 0.48);
+}
 
-  if (keys.arrowleft || keys.a) direction--;
-  if (keys.arrowright || keys.d) direction++;
+// ------------------------------------------------------------
+// ATTACK TWO - HEAVY SLASH
+// ------------------------------------------------------------
 
-  if (direction !== 0) {
-    const accel = player.onGround
-      ? player.acceleration
-      : player.airAcceleration;
+function performAttackTwo() {
+  beginPlayerAttack("heavy", 0.72);
+}
 
-    player.vx += direction * accel * dt;
+// ------------------------------------------------------------
+// ACTIVE SKILL - DASH STRIKE
+// ------------------------------------------------------------
 
-    player.vx = Math.max(
-      -player.maxSpeed,
-      Math.min(player.maxSpeed, player.vx)
+function performActiveSkill() {
+  if (gamePaused || gameOver) {
+    return;
+  }
+
+  if (player.skillCooldownTimer > 0) {
+    showToast("SKILL RECHARGING");
+    return;
+  }
+
+  if (!player.onGround || player.hitStun > 0) {
+    return;
+  }
+
+  if (player.attacking || player.skillActive) {
+    return;
+  }
+
+  player.skillActive = true;
+  player.skillTimer = 0;
+  player.skillDirection = player.facing;
+  player.skillCooldownTimer = CONFIG.skillCooldown;
+  player.attackHasHit = false;
+
+  player.vx = player.skillDirection * 780;
+
+  showToast("DASH STRIKE!");
+}
+
+// ------------------------------------------------------------
+// ATTACK COLLISION CHECK
+// ------------------------------------------------------------
+
+function playerCanHitEnemy(range) {
+  if (!enemy.alive) {
+    return false;
+  }
+
+  const horizontalDistance = Math.abs(enemy.x - player.x);
+  const verticalDistance = Math.abs(enemy.y - player.y);
+
+  const enemyInFront =
+    Math.sign(enemy.x - player.x) === player.facing;
+
+  return (
+    horizontalDistance <= range &&
+    verticalDistance < 90 &&
+    enemyInFront
+  );
+}
+
+// ------------------------------------------------------------
+// APPLY PLAYER ATTACK DAMAGE
+// ------------------------------------------------------------
+
+function applyPlayerAttackDamage(damage, range, knockback) {
+  if (player.attackHasHit) {
+    return;
+  }
+
+  if (!playerCanHitEnemy(range)) {
+    return;
+  }
+
+  player.attackHasHit = true;
+
+  damageEnemy(damage, knockback);
+}
+
+// ------------------------------------------------------------
+// ENEMY DAMAGE
+// ------------------------------------------------------------
+
+function damageEnemy(damage, knockback) {
+  if (!enemy.alive) {
+    return;
+  }
+
+  enemy.health = Math.max(0, enemy.health - damage);
+  enemy.hitFlash = 0.18;
+  enemy.hurtTimer = 0.22;
+  enemy.vx = player.facing * knockback;
+
+  showToast(`-${damage} DAMAGE`);
+
+  if (enemy.health <= 0) {
+    defeatEnemy();
+  }
+
+  updateHUD();
+}
+
+// ------------------------------------------------------------
+// ENEMY DEFEAT
+// ------------------------------------------------------------
+
+function defeatEnemy() {
+  enemy.alive = false;
+  enemy.vx = 0;
+  enemy.vy = 0;
+  enemy.respawnTimer = 2.0;
+
+  score += 100;
+
+  showToast("+100 SCORE");
+  updateHUD();
+}
+
+// ------------------------------------------------------------
+// ENEMY RESPAWN
+// ------------------------------------------------------------
+
+function respawnEnemy() {
+  enemy.alive = true;
+  enemy.health = enemy.maxHealth;
+  enemy.x = player.x + CONFIG.enemyRespawnDistance;
+  enemy.y = groundY;
+  enemy.vx = 0;
+  enemy.vy = 0;
+  enemy.facing = -1;
+  enemy.state = "idle";
+  enemy.frame = 0;
+  enemy.animationTimer = 0;
+  enemy.attackCooldown = 0.8;
+  enemy.hitFlash = 0;
+  enemy.hurtTimer = 0;
+
+  showToast("RIVAL APPROACHING");
+  updateHUD();
+}
+
+// ------------------------------------------------------------
+// ENEMY AI UPDATE
+// ------------------------------------------------------------
+
+function updateEnemyAI(dt) {
+  if (!enemy.alive || gameOver) {
+    return;
+  }
+
+  if (enemy.hurtTimer > 0) {
+    enemy.hurtTimer = Math.max(0, enemy.hurtTimer - dt);
+    enemy.vx = approach(enemy.vx, 0, 900 * dt);
+    enemy.x += enemy.vx * dt;
+    return;
+  }
+
+  const difference = player.x - enemy.x;
+  const absoluteDistance = Math.abs(difference);
+
+  enemy.facing = difference < 0 ? -1 : 1;
+
+  if (absoluteDistance > CONFIG.enemyAttackRange) {
+    const direction = Math.sign(difference);
+
+    enemy.vx += direction * enemy.acceleration * dt;
+    enemy.vx = clamp(
+      enemy.vx,
+      -enemy.maxSpeed,
+      enemy.maxSpeed
     );
 
-    player.facing = direction;
+    enemy.state = "run";
   } else {
-    const friction = player.onGround
-      ? player.friction
-      : player.friction * 0.22;
+    enemy.vx = approach(enemy.vx, 0, 1200 * dt);
+    enemy.state = "idle";
 
-    if (player.vx > 0) {
-      player.vx = Math.max(0, player.vx - friction * dt);
-    } else if (player.vx < 0) {
-      player.vx = Math.min(0, player.vx + friction * dt);
+    if (enemy.attackCooldown <= 0) {
+      enemyAttack();
+      enemy.attackCooldown = CONFIG.enemyAttackCooldown;
     }
   }
 
-  if (player.attacking) {
-    player.vx = 0;
+  enemy.x += enemy.vx * dt;
+
+  enemy.attackCooldown = Math.max(
+    0,
+    enemy.attackCooldown - dt
+  );
+
+  enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
+}
+
+// ------------------------------------------------------------
+// ENEMY ATTACK
+// ------------------------------------------------------------
+
+function enemyAttack() {
+  if (!enemy.alive || player.invulnerabilityTimer > 0) {
+    return;
   }
 
-  // WORLD MOVEMENT
+  const distance = Math.abs(player.x - enemy.x);
+
+  if (distance > CONFIG.enemyAttackRange) {
+    return;
+  }
+
+  const verticalDistance = Math.abs(player.y - enemy.y);
+
+  if (verticalDistance > 75) {
+    return;
+  }
+
+  player.health = Math.max(
+    0,
+    player.health - CONFIG.enemyAttackDamage
+  );
+
+  player.invulnerabilityTimer = CONFIG.invulnerabilityTime;
+  player.damageFlash = 0.22;
+  player.vx = (player.x < enemy.x ? -1 : 1) * 180;
+
+  showToast("YOU GOT HIT");
+  updateHUD();
+
+  if (player.health <= 0) {
+    endGame(false);
+  }
+}
+
+// ------------------------------------------------------------
+// PLAYER PHYSICS
+// ------------------------------------------------------------
+
+function updatePlayerPhysics(dt) {
+  let direction = 0;
+
+  if (input.left || keyboard.arrowleft || keyboard.a) {
+    direction -= 1;
+  }
+
+  if (input.right || keyboard.arrowright || keyboard.d) {
+    direction += 1;
+  }
+
+  if (direction !== 0 && !player.attacking && !player.skillActive) {
+    const acceleration = player.onGround
+      ? player.acceleration
+      : player.airAcceleration;
+
+    player.vx += direction * acceleration * dt;
+
+    player.vx = clamp(
+      player.vx,
+      -player.maxSpeed,
+      player.maxSpeed
+    );
+
+    player.facing = direction;
+  } else if (!player.skillActive) {
+    const friction = player.onGround
+      ? player.groundFriction
+      : player.airFriction;
+
+    player.vx = approach(
+      player.vx,
+      0,
+      friction * dt
+    );
+  }
+
+  if (player.attacking) {
+    player.vx = approach(player.vx, 0, 1800 * dt);
+  }
+
+  if (player.skillActive) {
+    player.skillTimer += dt;
+    player.vx = player.skillDirection * 780;
+
+    if (player.skillTimer >= 0.23) {
+      player.skillActive = false;
+      player.vx *= 0.25;
+    }
+
+    if (!player.attackHasHit) {
+      applyPlayerAttackDamage(
+        CONFIG.skillDamage,
+        CONFIG.skillRange,
+        420
+      );
+    }
+  }
+
   player.x += player.vx * dt;
+  player.x = clamp(player.x, CONFIG.worldStart, CONFIG.worldLimit);
 
-  // Only stop at the beginning of the world.
-  // No right-side screen boundary.
-  player.x = Math.max(40, player.x);
-
-  // JUMP PHYSICS
   if (!player.onGround) {
     player.jumpTimer += dt;
 
-    let gravity = player.gravity;
+    let gravityValue = player.gravity;
 
     if (
       player.jumpHeld &&
       player.vy < 0 &&
       player.jumpTimer < player.jumpHoldTime
     ) {
-      gravity = player.holdGravity;
+      gravityValue = player.holdGravity;
     }
 
-    player.vy += gravity * dt;
+    player.vy += gravityValue * dt;
     player.y += player.vy * dt;
 
     if (player.y >= groundY) {
       player.y = groundY;
       player.vy = 0;
-      player.vx *= 0.85;
       player.onGround = true;
       player.jumpHeld = false;
       player.jumpCut = false;
+      player.vx *= 0.85;
     }
+  }
+
+  player.invulnerabilityTimer = Math.max(
+    0,
+    player.invulnerabilityTimer - dt
+  );
+
+  player.damageFlash = Math.max(0, player.damageFlash - dt);
+  player.hitStun = Math.max(0, player.hitStun - dt);
+}
+
+// ------------------------------------------------------------
+// PLAYER ATTACK UPDATE
+// ------------------------------------------------------------
+
+function updatePlayerAttack(dt) {
+  if (!player.attacking) {
+    return;
+  }
+
+  player.attackTimer += dt;
+
+  if (player.attackType === "quick") {
+    if (player.attackTimer >= 0.15 && player.attackTimer <= 0.29) {
+      applyPlayerAttackDamage(
+        CONFIG.attackOneDamage,
+        CONFIG.attackOneRange,
+        230
+      );
+    }
+  }
+
+  if (player.attackType === "heavy") {
+    if (player.attackTimer >= 0.28 && player.attackTimer <= 0.48) {
+      applyPlayerAttackDamage(
+        CONFIG.attackTwoDamage,
+        CONFIG.attackTwoRange,
+        360
+      );
+    }
+  }
+
+  const animationFrame = Math.min(
+    3,
+    Math.floor((player.attackTimer / player.attackDuration) * 4)
+  );
+
+  player.frame = animationFrame;
+
+  if (player.attackTimer >= player.attackDuration) {
+    player.attacking = false;
+    player.attackType = "";
+    player.attackTimer = 0;
+    player.frame = 0;
+    setPlayerState("idle");
   }
 }
 
-// =====================================
-// CAMERA FOLLOW
-// =====================================
+// ------------------------------------------------------------
+// PLAYER ANIMATION UPDATE
+// ------------------------------------------------------------
 
-function updateCamera() {
-  const targetX = Math.max(
-    0,
-    player.x - W * CAMERA_TARGET
-  );
-
-  cameraX = targetX;
-}
-
-// =====================================
-// ANIMATION
-// =====================================
-
-function updateAnimation(dt, direction) {
+function updatePlayerAnimation(dt, direction) {
   if (player.attacking) {
-    player.timer += dt;
+    return;
+  }
 
-    while (player.timer >= 0.16) {
-      player.timer -= 0.16;
-      player.frame++;
-
-      if (player.frame >= animations.attack.length) {
-        player.attacking = false;
-        player.frame = 0;
-        player.timer = 0;
-        setState("idle");
-        break;
-      }
-    }
-
+  if (player.skillActive) {
+    setPlayerState("run");
     return;
   }
 
   if (!player.onGround) {
-    setState(player.vy < 0 ? "jump" : "fall");
+    setPlayerState(player.vy < 0 ? "jump" : "fall");
   } else if (Math.abs(player.vx) > 15 || direction !== 0) {
-    setState("run");
+    setPlayerState("run");
   } else {
-    setState("idle");
+    setPlayerState("idle");
   }
 
-  const speeds = {
+  const frameDurations = {
     idle: 0.16,
     run: 0.09,
     jump: 0.12,
     fall: 0.12
   };
 
-  const speed = speeds[player.state] || 0.12;
+  const duration = frameDurations[player.state] || 0.12;
+  const frameList = animationFiles[player.state];
 
-  player.timer += dt;
+  player.animationTimer += dt;
 
-  const frames = animations[player.state];
-
-  while (player.timer >= speed) {
-    player.timer -= speed;
-    player.frame = (player.frame + 1) % frames.length;
+  while (player.animationTimer >= duration) {
+    player.animationTimer -= duration;
+    player.frame = (player.frame + 1) % frameList.length;
   }
 }
 
-// =====================================
-// INFINITE BACKGROUND
-// =====================================
+// ------------------------------------------------------------
+// ENEMY ANIMATION UPDATE
+// ------------------------------------------------------------
 
-function drawBackground() {
-  if (!loaded(bg)) {
-    ctx.fillStyle = "#10152a";
-    ctx.fillRect(0, 0, W, H);
+function updateEnemyAnimation(dt) {
+  if (!enemy.alive) {
     return;
   }
 
-  // Keep background aspect ratio
-  const tileHeight = H;
-  const tileWidth = bg.naturalWidth * (tileHeight / bg.naturalHeight);
+  if (enemy.hurtTimer > 0) {
+    enemy.state = "idle";
+    return;
+  }
 
-  // Parallax scrolling
-  const offset = -(
-    (cameraX * BACKGROUND_PARALLAX) % tileWidth
+  const moving = Math.abs(enemy.vx) > 12;
+  enemy.state = moving ? "run" : "idle";
+
+  const frameList = animationFiles[enemy.state];
+  const duration = enemy.state === "run" ? 0.12 : 0.18;
+
+  enemy.animationTimer += dt;
+
+  while (enemy.animationTimer >= duration) {
+    enemy.animationTimer -= duration;
+    enemy.frame = (enemy.frame + 1) % frameList.length;
+  }
+}
+
+// ------------------------------------------------------------
+// CAMERA UPDATE
+// ------------------------------------------------------------
+
+function updateCamera(dt) {
+  const targetCameraX = Math.max(
+    0,
+    player.x - screenWidth * CONFIG.playerScreenRatio
   );
 
-  let x = offset;
+  const smoothing = 1 - Math.exp(-CONFIG.cameraSmoothness * dt);
 
-  while (x < W) {
+  cameraX += (targetCameraX - cameraX) * smoothing;
+}
+
+// ------------------------------------------------------------
+// WORLD TO SCREEN COORDINATE
+// ------------------------------------------------------------
+
+function worldToScreenX(worldX) {
+  return worldX - cameraX;
+}
+
+// ------------------------------------------------------------
+// BACKGROUND DRAW
+// ------------------------------------------------------------
+
+function drawBackground() {
+  if (!imageIsReady(backgroundImage)) {
+    drawFallbackBackground();
+    return;
+  }
+
+  if (backgroundTileWidth <= 0) {
+    calculateBackgroundTileSize();
+  }
+
+  const parallaxOffset = cameraX * CONFIG.backgroundParallax;
+  const tileWidth = backgroundTileWidth;
+
+  const normalizedOffset =
+    ((parallaxOffset % tileWidth) + tileWidth) % tileWidth;
+
+  let drawX = -normalizedOffset;
+
+  while (drawX < screenWidth) {
     ctx.drawImage(
-      bg,
-      x,
+      backgroundImage,
+      drawX,
       0,
       tileWidth,
-      tileHeight
+      screenHeight
     );
 
-    x += tileWidth;
+    drawX += tileWidth;
   }
 }
 
-// =====================================
-// PLAYER IMAGE
-// =====================================
+// ------------------------------------------------------------
+// FALLBACK BACKGROUND
+// ------------------------------------------------------------
 
-function getPlayerImage() {
-  const currentList = images[player.state] || [];
-  const current = currentList[player.frame];
+function drawFallbackBackground() {
+  const gradient = ctx.createLinearGradient(
+    0,
+    0,
+    0,
+    screenHeight
+  );
 
-  if (loaded(current)) return current;
+  gradient.addColorStop(0, "#182b4c");
+  gradient.addColorStop(0.65, "#263b4b");
+  gradient.addColorStop(1, "#101b24");
 
-  for (const img of images.idle) {
-    if (loaded(img)) return img;
-  }
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, screenWidth, screenHeight);
 
-  return null;
+  ctx.fillStyle = "#344b3d";
+  ctx.fillRect(
+    0,
+    groundY + 8,
+    screenWidth,
+    screenHeight - groundY
+  );
 }
 
-// =====================================
-// DRAW PLAYER
-// =====================================
+// ------------------------------------------------------------
+// GROUND DRAW
+// ------------------------------------------------------------
+
+function drawGround() {
+  const groundTop = groundY + 4;
+
+  ctx.fillStyle = "rgba(20, 35, 28, 0.18)";
+  ctx.fillRect(
+    0,
+    groundTop,
+    screenWidth,
+    screenHeight - groundTop
+  );
+
+  ctx.fillStyle = "rgba(25, 75, 48, 0.48)";
+  ctx.fillRect(0, groundTop, screenWidth, 5);
+
+  const spacing = 80;
+  const offset = -((cameraX % spacing + spacing) % spacing);
+
+  ctx.strokeStyle = "rgba(220, 255, 220, 0.12)";
+  ctx.lineWidth = 2;
+
+  for (let x = offset; x < screenWidth; x += spacing) {
+    ctx.beginPath();
+    ctx.moveTo(x, groundTop + 12);
+    ctx.lineTo(x - 22, groundTop + 24);
+    ctx.stroke();
+  }
+}
+
+// ------------------------------------------------------------
+// PLAYER DRAW
+// ------------------------------------------------------------
 
 function drawPlayer() {
-  const img = getPlayerImage();
-  if (!img) return;
+  const image = getSprite(player.state, player.frame);
 
-  const targetHeight = Math.min(H * 0.48, 330);
+  if (!image) {
+    drawFallbackFighter(
+      worldToScreenX(player.x),
+      player.y,
+      player.facing,
+      "#19c9c5",
+      false
+    );
+    return;
+  }
 
-  const scale = targetHeight / img.naturalHeight;
-
-  const drawW = img.naturalWidth * scale;
-  const drawH = img.naturalHeight * scale;
-
-  // WORLD POSITION converted to SCREEN POSITION
-  const screenX = player.x - cameraX;
+  const targetHeight = Math.min(screenHeight * 0.48, 330);
+  const scale = targetHeight / image.naturalHeight;
+  const drawWidth = image.naturalWidth * scale;
+  const drawHeight = image.naturalHeight * scale;
+  const screenX = worldToScreenX(player.x);
 
   ctx.save();
+
+  if (player.invulnerabilityTimer > 0 && Math.floor(player.invulnerabilityTimer * 18) % 2 === 0) {
+    ctx.globalAlpha = 0.48;
+  }
+
+  if (player.damageFlash > 0) {
+    ctx.filter = "brightness(1.8)";
+  }
 
   ctx.translate(screenX, player.y);
   ctx.scale(player.facing, 1);
@@ -482,61 +1157,506 @@ function drawPlayer() {
   ctx.imageSmoothingQuality = "high";
 
   ctx.drawImage(
-    img,
-    -drawW / 2,
-    -drawH,
-    drawW,
-    drawH
+    image,
+    -drawWidth / 2,
+    -drawHeight,
+    drawWidth,
+    drawHeight
   );
+
+  ctx.restore();
+
+  drawPlayerSkillEffect(screenX);
+  drawPlayerAttackEffect(screenX);
+}
+
+// ------------------------------------------------------------
+// PLAYER ATTACK EFFECT
+// ------------------------------------------------------------
+
+function drawPlayerAttackEffect(screenX) {
+  if (!player.attacking && !player.skillActive) {
+    return;
+  }
+
+  const y = player.y - 72;
+
+  ctx.save();
+  ctx.translate(screenX, y);
+  ctx.scale(player.facing, 1);
+
+  if (player.skillActive) {
+    ctx.strokeStyle = "rgba(50, 230, 255, 0.9)";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(22, 0, 48, -0.8, 0.8);
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = player.attackType === "heavy"
+      ? "rgba(255, 199, 74, 0.95)"
+      : "rgba(255, 255, 255, 0.9)";
+
+    ctx.lineWidth = player.attackType === "heavy" ? 8 : 5;
+    ctx.beginPath();
+    ctx.arc(20, 0, 42, -0.9, 0.9);
+    ctx.stroke();
+  }
 
   ctx.restore();
 }
 
-// =====================================
-// UPDATE
-// =====================================
+// ------------------------------------------------------------
+// SKILL EFFECT
+// ------------------------------------------------------------
 
-function update(dt) {
-  const direction =
-    (keys.arrowright || keys.d ? 1 : 0) -
-    (keys.arrowleft || keys.a ? 1 : 0);
+function drawPlayerSkillEffect(screenX) {
+  if (!player.skillActive) {
+    return;
+  }
 
-  updatePhysics(dt);
-  updateCamera();
-  updateAnimation(dt, direction);
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = "#3ee6ed";
+
+  ctx.beginPath();
+  ctx.ellipse(
+    screenX - player.facing * 35,
+    player.y - 38,
+    42,
+    12,
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+
+  ctx.restore();
 }
 
-// =====================================
-// GAME LOOP
-// =====================================
+// ------------------------------------------------------------
+// ENEMY DRAW
+// ------------------------------------------------------------
 
-function loop(time) {
-  const dt = Math.min(
-    (time - lastTime) / 1000 || 0,
-    0.033
+function drawEnemy() {
+  if (!enemy.alive) {
+    return;
+  }
+
+  const screenX = worldToScreenX(enemy.x);
+  const image = getSprite(enemy.state, enemy.frame);
+
+  if (!image) {
+    drawFallbackFighter(
+      screenX,
+      enemy.y,
+      enemy.facing,
+      "#b12bda",
+      true
+    );
+    return;
+  }
+
+  const targetHeight = Math.min(screenHeight * 0.46, 320);
+  const scale = targetHeight / image.naturalHeight;
+  const drawWidth = image.naturalWidth * scale;
+  const drawHeight = image.naturalHeight * scale;
+
+  ctx.save();
+
+  // A purple/cool tint makes the shared sprite look like a rival.
+  ctx.filter = enemy.hitFlash > 0
+    ? "brightness(2.0)"
+    : "hue-rotate(115deg) saturate(1.5)";
+
+  ctx.translate(screenX, enemy.y);
+  ctx.scale(enemy.facing, 1);
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  ctx.drawImage(
+    image,
+    -drawWidth / 2,
+    -drawHeight,
+    drawWidth,
+    drawHeight
   );
 
-  lastTime = time;
+  ctx.restore();
 
-  update(dt);
-
-  ctx.clearRect(0, 0, W, H);
-
-  drawBackground();
-  drawPlayer();
-
-  requestAnimationFrame(loop);
+  drawEnemyHealthBar(screenX);
 }
 
-// =====================================
-// START GAME
-// =====================================
+// ------------------------------------------------------------
+// ENEMY HEALTH BAR ABOVE ENEMY
+// ------------------------------------------------------------
 
-resize();
+function drawEnemyHealthBar(screenX) {
+  const width = 64;
+  const height = 6;
+  const top = enemy.y - enemy.height - 14;
+  const left = screenX - width / 2;
+  const ratio = enemy.health / enemy.maxHealth;
 
-player.x = W * 0.25;
-player.y = groundY;
+  ctx.fillStyle = "rgba(0,0,0,.65)";
+  ctx.fillRect(left, top, width, height);
 
-updateCamera();
+  ctx.fillStyle = "#ff5264";
+  ctx.fillRect(left, top, width * ratio, height);
 
-requestAnimationFrame(loop);
+  ctx.strokeStyle = "rgba(255,255,255,.7)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(left, top, width, height);
+}
+
+// ------------------------------------------------------------
+// FALLBACK FIGHTER DRAW
+// ------------------------------------------------------------
+
+function drawFallbackFighter(x, y, facing, color, rival) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(facing, 1);
+
+  ctx.fillStyle = color;
+  ctx.fillRect(-18, -92, 36, 62);
+
+  ctx.fillStyle = rival ? "#24102d" : "#10252c";
+  ctx.fillRect(-20, -30, 15, 28);
+  ctx.fillRect(5, -30, 15, 28);
+
+  ctx.fillStyle = "#f1c7a4";
+  ctx.beginPath();
+  ctx.arc(0, -105, 18, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = rival ? "#5a1b77" : "#111827";
+  ctx.fillRect(-20, -119, 40, 9);
+
+  ctx.strokeStyle = rival ? "#efb4ff" : "#9fffff";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(12, -72);
+  ctx.lineTo(42, -48);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+// ------------------------------------------------------------
+// HUD UPDATE
+// ------------------------------------------------------------
+
+function updateHUD() {
+  const playerRatio = player.health / CONFIG.playerMaxHealth;
+  const enemyRatio = enemy.alive
+    ? enemy.health / enemy.maxHealth
+    : 0;
+
+  ui.playerHealth.style.width = `${clamp(playerRatio * 100, 0, 100)}%`;
+  ui.enemyHealth.style.width = `${clamp(enemyRatio * 100, 0, 100)}%`;
+
+  ui.playerHealthText.textContent =
+    `${player.health} / ${CONFIG.playerMaxHealth}`;
+
+  ui.enemyHealthText.textContent = enemy.alive
+    ? `${enemy.health} / ${enemy.maxHealth}`
+    : "DEFEATED";
+
+  ui.scoreText.textContent = `SCORE: ${score}`;
+
+  if (player.skillCooldownTimer > 0) {
+    ui.skillCooldown.textContent =
+      `${player.skillCooldownTimer.toFixed(1)}s`;
+
+    ui.skillBtn.classList.add("cooling");
+  } else {
+    ui.skillCooldown.textContent = "READY";
+    ui.skillBtn.classList.remove("cooling");
+  }
+}
+
+// ------------------------------------------------------------
+// TOAST MESSAGE
+// ------------------------------------------------------------
+
+function showToast(message) {
+  ui.toast.textContent = message;
+  ui.toast.classList.add("show");
+  toastTimer = 1.0;
+}
+
+function updateToast(dt) {
+  if (toastTimer <= 0) {
+    return;
+  }
+
+  toastTimer -= dt;
+
+  if (toastTimer <= 0) {
+    ui.toast.classList.remove("show");
+  }
+}
+
+// ------------------------------------------------------------
+// PAUSE GAME
+// ------------------------------------------------------------
+
+function pauseGame() {
+  if (gameOver) {
+    return;
+  }
+
+  gamePaused = true;
+  ui.pausePanel.classList.remove("hidden");
+}
+
+// ------------------------------------------------------------
+// RESUME GAME
+// ------------------------------------------------------------
+
+function resumeGame() {
+  if (gameOver) {
+    return;
+  }
+
+  gamePaused = false;
+  ui.pausePanel.classList.add("hidden");
+  previousFrameTime = performance.now();
+}
+
+// ------------------------------------------------------------
+// RESTART GAME
+// ------------------------------------------------------------
+
+function restartGame() {
+  gamePaused = false;
+  gameOver = false;
+
+  player.x = CONFIG.worldStart;
+  player.y = groundY;
+  player.vx = 0;
+  player.vy = 0;
+  player.health = CONFIG.playerMaxHealth;
+  player.onGround = true;
+  player.facing = 1;
+  player.state = "idle";
+  player.frame = 0;
+  player.animationTimer = 0;
+  player.attacking = false;
+  player.attackType = "";
+  player.attackTimer = 0;
+  player.attackHasHit = false;
+  player.skillActive = false;
+  player.skillTimer = 0;
+  player.skillCooldownTimer = 0;
+  player.jumpHeld = false;
+  player.jumpCut = false;
+  player.invulnerabilityTimer = 0;
+  player.damageFlash = 0;
+  player.hitStun = 0;
+
+  enemy.x = CONFIG.worldStart + CONFIG.enemySpawnDistance;
+  enemy.y = groundY;
+  enemy.health = enemy.maxHealth;
+  enemy.alive = true;
+  enemy.vx = 0;
+  enemy.vy = 0;
+  enemy.facing = -1;
+  enemy.state = "idle";
+  enemy.frame = 0;
+  enemy.animationTimer = 0;
+  enemy.attackCooldown = 0.5;
+  enemy.hitFlash = 0;
+  enemy.hurtTimer = 0;
+  enemy.respawnTimer = 0;
+
+  score = 0;
+  cameraX = 0;
+
+  input.left = false;
+  input.right = false;
+  input.jump = false;
+
+  keyboardReset();
+
+  ui.pausePanel.classList.add("hidden");
+  ui.gameOverPanel.classList.add("hidden");
+
+  updateHUD();
+  previousFrameTime = performance.now();
+}
+
+// ------------------------------------------------------------
+// GAME OVER
+// ------------------------------------------------------------
+
+function endGame(playerWon) {
+  if (gameOver) {
+    return;
+  }
+
+  gameOver = true;
+  gamePaused = true;
+
+  ui.gameOverTitle.textContent = playerWon ? "VICTORY!" : "GAME OVER";
+  ui.gameOverMessage.textContent = playerWon
+    ? "The rival has been defeated."
+    : "Train again and return stronger.";
+
+  ui.finalScore.textContent = `SCORE: ${score}`;
+  ui.gameOverPanel.classList.remove("hidden");
+}
+
+// ------------------------------------------------------------
+// ENEMY RESPAWN TIMER
+// ------------------------------------------------------------
+
+function updateEnemyRespawn(dt) {
+  if (enemy.alive) {
+    return;
+  }
+
+  enemy.respawnTimer -= dt;
+
+  if (enemy.respawnTimer <= 0) {
+    respawnEnemy();
+  }
+}
+
+// ------------------------------------------------------------
+// SKILL COOLDOWN UPDATE
+// ------------------------------------------------------------
+
+function updateCooldowns(dt) {
+  player.skillCooldownTimer = Math.max(
+    0,
+    player.skillCooldownTimer - dt
+  );
+}
+
+// ------------------------------------------------------------
+// GAME UPDATE
+// ------------------------------------------------------------
+
+function updateGame(dt) {
+  if (gamePaused || gameOver) {
+    return;
+  }
+
+  const direction =
+    ((input.right || keyboard.arrowright || keyboard.d) ? 1 : 0) -
+    ((input.left || keyboard.arrowleft || keyboard.a) ? 1 : 0);
+
+  updatePlayerPhysics(dt);
+  updatePlayerAttack(dt);
+  updatePlayerAnimation(dt, direction);
+
+  updateEnemyAI(dt);
+  updateEnemyAnimation(dt);
+  updateEnemyRespawn(dt);
+
+  updateCooldowns(dt);
+  updateCamera(dt);
+  updateToast(dt);
+
+  updateHUD();
+}
+
+// ------------------------------------------------------------
+// WORLD DRAW ORDER
+// ------------------------------------------------------------
+
+function renderGame() {
+  ctx.clearRect(0, 0, screenWidth, screenHeight);
+
+  drawBackground();
+  drawGround();
+
+  // Draw enemy before player when enemy is farther away.
+  if (enemy.alive && enemy.x < player.x) {
+    drawEnemy();
+    drawPlayer();
+  } else {
+    drawPlayer();
+    drawEnemy();
+  }
+}
+
+// ------------------------------------------------------------
+// MAIN GAME LOOP
+// ------------------------------------------------------------
+
+function gameLoop(timestamp) {
+  const rawDelta = (timestamp - previousFrameTime) / 1000;
+  const dt = clamp(rawDelta || 0, 0, CONFIG.maxFrameTime);
+
+  previousFrameTime = timestamp;
+
+  updateGame(dt);
+  renderGame();
+
+  requestAnimationFrame(gameLoop);
+}
+
+// ------------------------------------------------------------
+// STARTUP
+// ------------------------------------------------------------
+
+function startGame() {
+  resizeCanvas();
+
+  player.x = CONFIG.worldStart + screenWidth * 0.28;
+  player.y = groundY;
+
+  enemy.x = player.x + CONFIG.enemySpawnDistance;
+  enemy.y = groundY;
+
+  updateCamera(1 / 60);
+  updateHUD();
+
+  previousFrameTime = performance.now();
+
+  requestAnimationFrame(gameLoop);
+}
+
+// ------------------------------------------------------------
+// BACKGROUND LOAD EVENT
+// ------------------------------------------------------------
+
+backgroundImage.addEventListener("load", () => {
+  calculateBackgroundTileSize();
+});
+
+// ------------------------------------------------------------
+// VISIBILITY SAFETY
+// ------------------------------------------------------------
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    input.left = false;
+    input.right = false;
+    releaseJump();
+    keyboardReset();
+  }
+
+  previousFrameTime = performance.now();
+});
+
+// ------------------------------------------------------------
+// PREVENT PAGE SCROLL / DOUBLE TAP ZOOM
+// ------------------------------------------------------------
+
+document.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+});
+
+document.addEventListener("gesturestart", (event) => {
+  event.preventDefault();
+});
+
+// ------------------------------------------------------------
+// INITIALIZE
+// ------------------------------------------------------------
+
+startGame();
