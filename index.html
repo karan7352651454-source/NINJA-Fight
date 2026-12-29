@@ -3,103 +3,141 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>War of Samurai</title>
+<meta name="viewport"
+content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+<title>NINJA FIGHT</title>
 
 <style>
 * {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-  user-select: none;
-  -webkit-user-select: none;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
 }
 
 html, body {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: black;
-  touch-action: none;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000;
+    touch-action: none;
 }
 
+#gameScreen {
+    position: relative;
+    width: 100%;
+    height: 100dvh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+    background: #000;
+}
+
+/* GAME CANVAS */
 #gameCanvas {
-  display: block;
-  width: 100vw;
-  height: 100dvh;
-  touch-action: none;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    touch-action: none;
 }
 
+/* MOBILE CONTROLS */
 .controls {
-  position: fixed;
-  bottom: 15px;
-  left: 0;
-  right: 0;
-  padding: 0 18px;
-  display: flex;
-  justify-content: space-between;
-  pointer-events: none;
+    position: absolute;
+    bottom: 5%;
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 3%;
+    pointer-events: none;
 }
 
-.group {
-  display: flex;
-  gap: 14px;
-  pointer-events: auto;
+.control-group {
+    display: flex;
+    gap: 18px;
+    align-items: center;
+    pointer-events: auto;
 }
 
-.btn {
-  width: 65px;
-  height: 65px;
-  border-radius: 50%;
-  border: 2px solid #ffffff99;
-  background: #22222299;
-  color: white;
-  font-size: 27px;
-  display: grid;
-  place-items: center;
-  touch-action: none;
+.game-btn {
+    width: clamp(65px, 11vw, 105px);
+    height: clamp(65px, 11vw, 105px);
+    border-radius: 50%;
+    border: 4px solid rgba(255,255,255,0.65);
+    background: rgba(20,20,30,0.35);
+    color: white;
+    font-size: clamp(25px, 5vw, 40px);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    user-select: none;
+    touch-action: none;
 }
 
-#jumpBtn {
-  border-color: #00e5ff;
-  background: #00bcd455;
+.game-btn:active {
+    background: rgba(255,255,255,0.35);
+    transform: scale(0.94);
 }
 
 #attackBtn {
-  border-color: #ff1744;
-  background: #e91e6355;
+    border-color: #ff1744;
+}
+
+#jumpBtn {
+    border-color: #00e5ff;
+}
+
+/* PORTRAIT WARNING */
+#rotateMessage {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: #080b18;
+    color: white;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    font-size: 22px;
+    z-index: 10;
+}
+
+@media (orientation: portrait) {
+    #rotateMessage {
+        display: flex;
+    }
 }
 </style>
 </head>
 
 <body>
 
-<canvas id="gameCanvas"></canvas>
+<div id="gameScreen">
 
-<div class="controls">
+    <canvas id="gameCanvas"></canvas>
 
-  <div class="group">
-    <button class="btn" id="leftBtn">◀</button>
-    <button class="btn" id="rightBtn">▶</button>
-  </div>
+    <div class="controls">
 
-  <div class="group">
-    <button class="btn" id="attackBtn">⚔</button>
-    <button class="btn" id="jumpBtn">⬆</button>
-  </div>
+        <div class="control-group">
+            <button class="game-btn" id="leftBtn">◀</button>
+            <button class="game-btn" id="rightBtn">▶</button>
+        </div>
+
+        <div class="control-group">
+            <button class="game-btn" id="attackBtn">⚔</button>
+            <button class="game-btn" id="jumpBtn">⬆</button>
+        </div>
+
+    </div>
+
+    <div id="rotateMessage">
+        Please rotate your phone to Landscape mode.
+    </div>
 
 </div>
-
-<script>
-document.addEventListener("pointerdown", async function lock() {
-  try {
-    if (!document.fullscreenElement) {
-      await document.documentElement.requestFullscreen();
-    }
-    await screen.orientation.lock("landscape");
-  } catch(e) {}
-}, {once:true});
-</script>
 
 <script src="game.js"></script>
 
