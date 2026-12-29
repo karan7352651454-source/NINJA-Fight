@@ -2,144 +2,91 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport"
-content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta charset="UTF-8">
 
-<title>NINJA FIGHT</title>
+  <meta name="viewport"
+    content="width=device-width,
+    initial-scale=1.0,
+    maximum-scale=1.0,
+    user-scalable=no,
+    viewport-fit=cover">
 
-<style>
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-    -webkit-tap-highlight-color: transparent;
-}
+  <meta name="theme-color" content="#050505">
 
-html, body {
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    background: #000;
-    touch-action: none;
-}
+  <title>NINJA FIGHT</title>
 
-#gameScreen {
-    position: relative;
-    width: 100%;
-    height: 100dvh;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    overflow: hidden;
-    background: #000;
-}
-
-/* GAME CANVAS */
-#gameCanvas {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: fill;
-    touch-action: none;
-}
-
-/* MOBILE CONTROLS */
-.controls {
-    position: absolute;
-    bottom: 5%;
-    width: 100%;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 0 3%;
-    pointer-events: none;
-}
-
-.control-group {
-    display: flex;
-    gap: 18px;
-    align-items: center;
-    pointer-events: auto;
-}
-
-.game-btn {
-    width: clamp(65px, 11vw, 105px);
-    height: clamp(65px, 11vw, 105px);
-    border-radius: 50%;
-    border: 4px solid rgba(255,255,255,0.65);
-    background: rgba(20,20,30,0.35);
-    color: white;
-    font-size: clamp(25px, 5vw, 40px);
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    user-select: none;
-    touch-action: none;
-}
-
-.game-btn:active {
-    background: rgba(255,255,255,0.35);
-    transform: scale(0.94);
-}
-
-#attackBtn {
-    border-color: #ff1744;
-}
-
-#jumpBtn {
-    border-color: #00e5ff;
-}
-
-/* PORTRAIT WARNING */
-#rotateMessage {
-    display: none;
-    position: absolute;
-    inset: 0;
-    background: #080b18;
-    color: white;
-    justify-content: center;
-    align-items: center;
-    text-align: center;
-    font-size: 22px;
-    z-index: 10;
-}
-
-@media (orientation: portrait) {
-    #rotateMessage {
-        display: flex;
-    }
-}
-</style>
+  <!-- CSS -->
+  <link rel="stylesheet" href="style.css">
 </head>
 
 <body>
 
-<div id="gameScreen">
+  <main id="gameScreen">
 
+    <!-- GAME CANVAS -->
     <canvas id="gameCanvas"></canvas>
 
+    <!-- MOBILE CONTROLS -->
     <div class="controls">
 
-        <div class="control-group">
-            <button class="game-btn" id="leftBtn">◀</button>
-            <button class="game-btn" id="rightBtn">▶</button>
-        </div>
+      <!-- MOVEMENT -->
+      <div class="control-group">
 
-        <div class="control-group">
-            <button class="game-btn" id="attackBtn">⚔</button>
-            <button class="game-btn" id="jumpBtn">⬆</button>
-        </div>
+        <button
+          type="button"
+          class="game-btn"
+          id="leftBtn"
+          aria-label="Move left">
+          ◀
+        </button>
+
+        <button
+          type="button"
+          class="game-btn"
+          id="rightBtn"
+          aria-label="Move right">
+          ▶
+        </button>
+
+      </div>
+
+      <!-- ACTIONS -->
+      <div class="control-group">
+
+        <button
+          type="button"
+          class="game-btn"
+          id="attackBtn"
+          aria-label="Attack">
+          ⚔
+        </button>
+
+        <button
+          type="button"
+          class="game-btn"
+          id="jumpBtn"
+          aria-label="Jump">
+          ⬆
+        </button>
+
+      </div>
 
     </div>
 
+    <!-- ROTATION MESSAGE -->
     <div id="rotateMessage">
-        Please rotate your phone to Landscape mode.
+      <div>
+        <div style="font-size:55px;">📱</div>
+        Please rotate your phone
+        <br>
+        to Landscape mode
+      </div>
     </div>
 
-</div>
+  </main>
 
-<script src="game.js"></script>
+  <!-- GAME JAVASCRIPT -->
+  <script src="game.js"></script>
 
 </body>
 </html>
